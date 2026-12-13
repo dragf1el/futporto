@@ -66,7 +66,23 @@ def carregar_dados():
         dados = {}
 
     dados.setdefault("num_equipas", 4)
-    dados.setdefault("equipas", [])  # [{"nome": "A", "jogadores": ["João", "Pedro"]}]
+    dados.setdefault("equipas", [])
+
+    # Migra automaticamente equipas antigas em formato de string para dict
+    equipas_normalizadas = []
+    for eq in dados.get("equipas", []):
+        if isinstance(eq, dict):
+            equipas_normalizadas.append({
+                "nome": eq.get("nome", ""),
+                "jogadores": eq.get("jogadores", []) if isinstance(eq.get("jogadores", []), list) else []
+            })
+        elif isinstance(eq, str):
+            equipas_normalizadas.append({
+                "nome": eq,
+                "jogadores": []
+            })
+    dados["equipas"] = equipas_normalizadas
+
     dados.setdefault("jogos_liga", [])
     dados.setdefault("finais", {
         "final": {"casa": "", "fora": "", "golos_casa": 0, "golos_fora": 0, "jogado": False},
@@ -84,7 +100,6 @@ def carregar_dados():
         "puskas": ""
     })
     dados.setdefault("fotos", [])
-    # Presenças e pagamentos por torneio: {"Torneio #1": [{"jogador": "...", "equipa": "...", "confirmado": True, "pago": False, "valor": 2.0}]}
     dados.setdefault("torneios_presencas", {"Torneio Principal": []})
     return dados
 
@@ -107,26 +122,27 @@ def calcular_classificacao():
             c, f = jogo["casa"], jogo["fora"]
             gc, gf = jogo["golos_casa"], jogo["golos_fora"]
 
-            tabela[c]["J"] += 1
-            tabela[f]["J"] += 1
-            tabela[c]["GM"] += gc
-            tabela[c]["GS"] += gf
-            tabela[f]["GM"] += gf
-            tabela[f]["GS"] += gc
+            if c in tabela and f in tabela:
+                tabela[c]["J"] += 1
+                tabela[f]["J"] += 1
+                tabela[c]["GM"] += gc
+                tabela[c]["GS"] += gf
+                tabela[f]["GM"] += gf
+                tabela[f]["GS"] += gc
 
-            if gc > gf:
-                tabela[c]["V"] += 1
-                tabela[c]["Pts"] += 3
-                tabela[f]["D"] += 1
-            elif gf > gc:
-                tabela[f]["V"] += 1
-                tabela[f]["Pts"] += 3
-                tabela[c]["D"] += 1
-            else:
-                tabela[c]["E"] += 1
-                tabela[f]["E"] += 1
-                tabela[c]["Pts"] += 1
-                tabela[f]["Pts"] += 1
+                if gc > gf:
+                    tabela[c]["V"] += 1
+                    tabela[c]["Pts"] += 3
+                    tabela[f]["D"] += 1
+                elif gf > gc:
+                    tabela[f]["V"] += 1
+                    tabela[f]["Pts"] += 3
+                    tabela[c]["D"] += 1
+                else:
+                    tabela[c]["E"] += 1
+                    tabela[f]["E"] += 1
+                    tabela[c]["Pts"] += 1
+                    tabela[f]["Pts"] += 1
 
     for eq in tabela:
         tabela[eq]["DG"] = tabela[eq]["GM"] - tabela[eq]["GS"]
@@ -187,7 +203,6 @@ with tab0:
     st.divider()
     lista_p = dados["torneios_presencas"].get(torneio_ativo, [])
 
-    # Botão rápido para importar jogadores já registados nas equipas
     jogadores_plantel = []
     for eq in dados["equipas"]:
         for jog in eq.get("jogadores", []):
@@ -212,7 +227,6 @@ with tab0:
             st.success(f"{adicionados} jogador(es) importado(s).")
             st.rerun()
 
-    # Adicionar jogador manualmente às presenças do torneio
     with st.form("form_add_presenca", clear_on_submit=True):
         c1, c2, c3, c4, c5 = st.columns([2.2, 1.8, 1.2, 1.2, 1.2])
         nome_jog = c1.text_input("Nome do jogador", placeholder="Ex.: Tiago Silva")
@@ -237,7 +251,6 @@ with tab0:
             else:
                 st.error("Indica o nome do jogador.")
 
-    # Resumo métrico
     total_confirmados = sum(1 for x in lista_p if x["confirmado"])
     total_pagos = sum(1 for x in lista_p if x["pago"])
     total_angariado = sum(x.get("valor", 2.0) for x in lista_p if x["pago"])
