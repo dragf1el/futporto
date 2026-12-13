@@ -3,35 +3,8 @@ import pandas as pd
 import json
 import os
 from itertools import combinations
-
-# --- AUTENTICAÇÃO POR PASSWORD ---
-def obter_password():
-    # Tenta ler dos Secrets do Streamlit Cloud; se não existir, usa uma de apoio local
-    try:
-        if "auth" in st.secrets and "password" in st.secrets["auth"]:
-            return str(st.secrets["auth"]["password"])
-    except Exception:
-        pass
-    return "futporto2026"
-
-if "autenticado" not in st.session_state:
-    st.session_state.autenticado = False
-
-if not st.session_state.autenticado:
-    st.title("⚽ FutPorto — Acesso Reservado")
-    st.info("Introduz a palavra-passe para aceder e gerir o torneio.")
-
-    with st.form("form_login"):
-        pwd = st.text_input("Palavra-passe", type="password")
-        entrar = st.form_submit_button("Entrar", use_container_width=True)
-
-        if entrar:
-            if pwd == obter_password():
-                st.session_state.autenticado = True
-                st.rerun()
-            else:
-                st.error("Palavra-passe incorreta.")
-    st.stop()
+import base64
+from io import BytesIO
 
 # Configuração da página
 st.set_page_config(page_title="FutPorto — Gestor de Torneio", page_icon="⚽", layout="wide")
@@ -40,22 +13,49 @@ FICHEIRO_DADOS = "futporto_dados.json"
 
 REGULAMENTO_PADRAO = """### 📜 Regulamento Oficial — FutPorto
 
-1. **Formato da Competição:**
-   - Fase de Liga em sistema de todos contra todos (3 pontos por vitória, 1 por empate, 0 por derrota).
-   - **Com 4 equipas:** Os 2 primeiros disputam a **Grande Final** e o 3º e 4º disputam o **3º/4º Lugar**.
-   - **Com 3 equipas:** Os 2 primeiros disputam a **Grande Final** e o 3º lugar fica atribuído pela tabela da liga.
+1. **Espírito do Torneio e Conduta:**
+   - O objetivo primordial do FutPorto é o convívio, o *fair play* e a diversão.
+   - Exige-se respeito absoluto por todos os participantes e pela organização.
+   - Qualquer atitude desrespeitosa resultará na expulsão imediata do torneio e na impossibilidade de participação em futuras edições.
 
-2. **Critérios de Desempate na Liga:**
-   - 1.º Maior número de pontos
-   - 2.º Diferença de golos (GM - GS)
-   - 3.º Maior número de golos marcados
+2. **Inscrições e Logística:**
+   - A participação requer o pagamento obrigatório de 2 €.
+   - É estritamente necessário responder às confirmações dentro do prazo; caso contrário, o lugar poderá ser atribuído a outro interessado.
 
-3. **Finais:**
-   - Em caso de empate no tempo regulamentar, a decisão segue para grandes penalidades (ajusta o resultado final no marcador).
+3. **Regras do Jogo:**
+   - **Duração:** Cada partida tem uma duração total de 14 minutos, dividida em duas partes de 7 minutos.
+   - **Equipas:** Se houver 4 equipas em prova, jogam-se partidas de 4 contra 4. Se forem 3 equipas, jogam-se partidas de 3 contra 3.
 
-4. **Prémios Individuais e Coletivos:**
-   - **MVP**, **Bola de Ouro**, **Chuteira de Ouro**, **Luva de Ouro**, **Melhor Defesa** e **Puskás**.
+4. **Disciplina e Cartões:**
+   - **Amarelos:** A acumulação de 2 cartões amarelos resulta em cartão vermelho.
+   - **Vermelhos:**
+     - Vermelho direto: 2 minutos fora de campo.
+     - Vermelho por acumulação de amarelos: 1 minuto fora de campo.
+   - **Cartão Azul:** Aplicável conforme as regras específicas definidas para o torneio.
+
+5. **Prémios e Troféus:**
+   - **Individuais:** Bola de Ouro (melhor marcador / destaque), Rei das Assistências, MVP, Luva de Ouro, Melhor Defesa e Prémio Puskás.
+   - **Coletivos:** Taça para o campeão e medalhas de 1.º, 2.º e 3.º lugar (e medalha de participação para o 4.º lugar em torneios de 4 equipas).
+
+6. **Formato e Critérios de Desempate:**
+   - **Fase de Liga:** Todos contra todos, a ida e volta (3 pontos por vitória, 1 por empate, 0 por derrota).
+   - **Apuramento:**
+     - **Com 4 equipas:** Os 2 primeiros disputam a Grande Final e o 3.º e 4.º disputam o 3.º/4.º lugar.
+     - **Com 3 equipas:** Os 2 primeiros disputam a Grande Final e o 3.º lugar fica atribuído pela tabela da liga.
+   - **Critérios de Desempate:**
+     1. Maior número de pontos
+     2. Maior diferença de golos (GM - GS)
+     3. Maior número de golos marcados
+     4. Confronto direto
 """
+
+# --- AUXILIARES IMAGENS (BASE64) ---
+def ficheiro_para_base64(ficheiro):
+    bytes_data = ficheiro.getvalue()
+    return base64.b64encode(bytes_data).decode("utf-8")
+
+def base64_para_bytes(b64_str):
+    return BytesIO(base64.b64decode(b64_str))
 
 # --- GESTÃO DE DADOS (GUARDAR / CARREGAR) ---
 def carregar_dados():
@@ -65,9 +65,8 @@ def carregar_dados():
     else:
         dados = {}
 
-    # Garante compatibilidade e chaves completas
     dados.setdefault("num_equipas", 4)
-    dados.setdefault("equipas", [])
+    dados.setdefault("equipas", [])  # [{"nome": "A", "jogadores": ["João", "Pedro"]}]
     dados.setdefault("jogos_liga", [])
     dados.setdefault("finais", {
         "final": {"casa": "", "fora": "", "golos_casa": 0, "golos_fora": 0, "jogado": False},
@@ -84,6 +83,9 @@ def carregar_dados():
         "melhor_defesa": "",
         "puskas": ""
     })
+    dados.setdefault("fotos", [])
+    # Presenças e pagamentos por torneio: {"Torneio #1": [{"jogador": "...", "equipa": "...", "confirmado": True, "pago": False, "valor": 2.0}]}
+    dados.setdefault("torneios_presencas", {"Torneio Principal": []})
     return dados
 
 def guardar_dados(dados):
@@ -94,9 +96,10 @@ dados = carregar_dados()
 
 # --- CÁLCULO DA CLASSIFICAÇÃO ---
 def calcular_classificacao():
+    nomes_equipas = [e["nome"] for e in dados["equipas"]]
     tabela = {
         eq: {"Equipa": eq, "J": 0, "V": 0, "E": 0, "D": 0, "GM": 0, "GS": 0, "DG": 0, "Pts": 0}
-        for eq in dados["equipas"]
+        for eq in nomes_equipas
     }
 
     for jogo in dados["jogos_liga"]:
@@ -148,29 +151,160 @@ with st.sidebar:
         st.rerun()
 
 # --- SEPARADORES ---
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
-    "1️⃣ Equipas",
+tab0, tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
+    "0️⃣ Presenças & Pagamentos",
+    "1️⃣ Equipas & Plantéis",
     "2️⃣ Liga & Classificação",
     "3️⃣ Eventos",
     "4️⃣ Finais",
     "🏆 Prémios & Apontamentos",
-    "📜 Regulamento"
+    "📜 Regulamento",
+    "📸 Galeria de Fotos"
 ])
 
 # ==========================================
-# TAB 1: CONFIGURAÇÃO (3 OU 4 EQUIPAS)
+# TAB 0: PRESENÇAS E PAGAMENTOS POR TORNEIO
+# ==========================================
+with tab0:
+    st.subheader("✅ Confirmação de Presenças e Pagamentos por Torneio")
+
+    col_t1, col_t2 = st.columns([2, 1.5])
+    torneios_existentes = list(dados["torneios_presencas"].keys())
+    torneio_ativo = col_t1.selectbox("Seleciona o torneio / edição:", torneios_existentes)
+
+    with col_t2:
+        with st.form("form_novo_torneio", clear_on_submit=True):
+            novo_t = st.text_input("Criar novo torneio / edição", placeholder="Ex.: FutPorto Edição #2")
+            if st.form_submit_button("Criar Torneio"):
+                nome_t = novo_t.strip()
+                if nome_t and nome_t not in dados["torneios_presencas"]:
+                    dados["torneios_presencas"][nome_t] = []
+                    guardar_dados(dados)
+                    st.rerun()
+                elif nome_t in dados["torneios_presencas"]:
+                    st.warning("Esse torneio já existe.")
+
+    st.divider()
+    lista_p = dados["torneios_presencas"].get(torneio_ativo, [])
+
+    # Botão rápido para importar jogadores já registados nas equipas
+    jogadores_plantel = []
+    for eq in dados["equipas"]:
+        for jog in eq.get("jogadores", []):
+            jogadores_plantel.append((jog, eq["nome"]))
+
+    if jogadores_plantel:
+        if st.button("📥 Importar jogadores dos plantéis para este torneio"):
+            existentes = {(item["jogador"].lower(), item["equipa"].lower()) for item in lista_p}
+            adicionados = 0
+            for jog, eq_nome in jogadores_plantel:
+                if (jog.lower(), eq_nome.lower()) not in existentes:
+                    lista_p.append({
+                        "jogador": jog,
+                        "equipa": eq_nome,
+                        "confirmado": True,
+                        "pago": False,
+                        "valor": 2.0
+                    })
+                    adicionados += 1
+            dados["torneios_presencas"][torneio_ativo] = lista_p
+            guardar_dados(dados)
+            st.success(f"{adicionados} jogador(es) importado(s).")
+            st.rerun()
+
+    # Adicionar jogador manualmente às presenças do torneio
+    with st.form("form_add_presenca", clear_on_submit=True):
+        c1, c2, c3, c4, c5 = st.columns([2.2, 1.8, 1.2, 1.2, 1.2])
+        nome_jog = c1.text_input("Nome do jogador", placeholder="Ex.: Tiago Silva")
+        opcoes_eq = [e["nome"] for e in dados["equipas"]] + ["Sem equipa"]
+        eq_jog = c2.selectbox("Equipa", opcoes_eq)
+        valor_jog = c3.number_input("Valor (€)", min_value=0.0, value=2.0, step=0.5)
+        conf_jog = c4.checkbox("Confirmado", value=True)
+        pago_jog = c5.checkbox("Pago", value=False)
+
+        if st.form_submit_button("Adicionar à Lista"):
+            if nome_jog.strip():
+                lista_p.append({
+                    "jogador": nome_jog.strip().title(),
+                    "equipa": eq_jog,
+                    "confirmado": conf_jog,
+                    "pago": pago_jog,
+                    "valor": float(valor_jog)
+                })
+                dados["torneios_presencas"][torneio_ativo] = lista_p
+                guardar_dados(dados)
+                st.rerun()
+            else:
+                st.error("Indica o nome do jogador.")
+
+    # Resumo métrico
+    total_confirmados = sum(1 for x in lista_p if x["confirmado"])
+    total_pagos = sum(1 for x in lista_p if x["pago"])
+    total_angariado = sum(x.get("valor", 2.0) for x in lista_p if x["pago"])
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Inscritos / Lista", len(lista_p))
+    m2.metric("Presenças Confirmadas", total_confirmados)
+    m3.metric("Pagamentos Feitos", total_pagos)
+    m4.metric("Total Recebido", f"{total_angariado:.2f} €")
+
+    st.markdown("#### Lista de Presenças e Pagamentos")
+    if lista_p:
+        for idx, item in enumerate(lista_p):
+            with st.container(border=True):
+                c_nome, c_eq, c_conf, c_pago, c_val, c_del = st.columns([2.3, 1.7, 1.3, 1.3, 1.1, 0.8])
+                c_nome.markdown(f"**{item['jogador']}**")
+                c_eq.write(item["equipa"])
+
+                novo_conf = c_conf.checkbox("Presente", value=item["confirmado"], key=f"conf_{torneio_ativo}_{idx}")
+                novo_pago = c_pago.checkbox("Pago", value=item["pago"], key=f"pago_{torneio_ativo}_{idx}")
+                c_val.write(f"{item.get('valor', 2.0):.2f} €")
+
+                if novo_conf != item["confirmado"] or novo_pago != item["pago"]:
+                    dados["torneios_presencas"][torneio_ativo][idx]["confirmado"] = novo_conf
+                    dados["torneios_presencas"][torneio_ativo][idx]["pago"] = novo_pago
+                    guardar_dados(dados)
+                    st.rerun()
+
+                if c_del.button("🗑️", key=f"del_pres_{torneio_ativo}_{idx}", help="Remover da lista"):
+                    dados["torneios_presencas"][torneio_ativo].pop(idx)
+                    guardar_dados(dados)
+                    st.rerun()
+    else:
+        st.info("Ainda não há jogadores registados neste torneio.")
+
+# ==========================================
+# TAB 1: CONFIGURAÇÃO & ELENCOS
 # ==========================================
 with tab1:
-    st.subheader("Configuração do Torneio FutPorto")
+    st.subheader("Configuração das Equipas e Jogadores")
 
     if len(dados["equipas"]) in (3, 4):
-        st.success(f"Torneio configurado com **{len(dados['equipas'])} equipas**: **{', '.join(dados['equipas'])}**")
-        st.info("Para alterar o número ou os nomes das equipas, reinicia o torneio na barra lateral.")
+        st.success(f"Torneio configurado com **{len(dados['equipas'])} equipas**.")
+
+        st.markdown("---")
+        st.write("### 📋 Plantéis das Equipas")
+        for i, eq in enumerate(dados["equipas"]):
+            with st.expander(f"Equipa: **{eq['nome']}** ({len(eq['jogadores'])} jogadores)"):
+                jogadores_str = "\n".join(eq["jogadores"])
+                novo_elenco = st.text_area(
+                    f"Insere os nomes dos jogadores da {eq['nome']} (um por linha):",
+                    value=jogadores_str,
+                    key=f"elenco_{i}",
+                    height=100
+                )
+                if st.button(f"Guardar plantel de {eq['nome']}", key=f"btn_elenco_{i}"):
+                    lista_jogadores = [j.strip() for j in novo_elenco.split("\n") if j.strip()]
+                    dados["equipas"][i]["jogadores"] = lista_jogadores
+                    guardar_dados(dados)
+                    st.rerun()
+
+        st.info("Para alterar o número ou nomes gerais das equipas, reinicia o torneio na barra lateral.")
+
     else:
         qtd = st.radio(
-            "Quantas equipas vão participar neste FutPorto?",
+            "Quantas equipas participam no FutPorto?",
             options=[4, 3],
-            format_func=lambda x: f"{x} equipas ({'6 jogos na liga + Final e 3º/4º lugar' if x == 4 else '3 jogos na liga + Final'})",
             horizontal=True
         )
 
@@ -179,19 +313,21 @@ with tab1:
             inputs = []
             for i in range(qtd):
                 col = cols[i % 2]
-                inputs.append(col.text_input(f"Equipa {i + 1}"))
+                inputs.append(col.text_input(f"Nome da Equipa {i + 1}"))
 
             if st.form_submit_button("Criar Torneio e Gerar Jogos"):
-                equipas = [e.strip() for e in inputs if e.strip()]
-                if len(equipas) == qtd and len(set(equipas)) == qtd:
+                nomes = [e.strip() for e in inputs if e.strip()]
+                if len(nomes) == qtd and len(set(nomes)) == qtd:
                     dados["num_equipas"] = qtd
-                    dados["equipas"] = equipas
+                    dados["equipas"] = [{"nome": n, "jogadores": []} for n in nomes]
                     dados["finais"] = {
                         "final": {"casa": "", "fora": "", "golos_casa": 0, "golos_fora": 0, "jogado": False},
                         "terceiro": {"casa": "", "fora": "", "golos_casa": 0, "golos_fora": 0, "jogado": False}
                     }
+
                     jogos = []
-                    for idx_j, (c, f) in enumerate(combinations(equipas, 2), 1):
+                    nomes_equipas = [e["nome"] for e in dados["equipas"]]
+                    for idx_j, (c, f) in enumerate(combinations(nomes_equipas, 2), 1):
                         jogos.append({
                             "id": idx_j,
                             "casa": c,
@@ -204,14 +340,14 @@ with tab1:
                     guardar_dados(dados)
                     st.rerun()
                 else:
-                    st.error(f"Preenche exatamente {qtd} equipas com nomes diferentes.")
+                    st.error(f"Preenche exatamente {qtd} nomes de equipas diferentes.")
 
 # ==========================================
 # TAB 2: JOGOS DA LIGA E CLASSIFICAÇÃO
 # ==========================================
 with tab2:
     if len(dados["equipas"]) < 3:
-        st.warning("Configura primeiro as equipas no separador **1️⃣ Equipas**.")
+        st.warning("Configura primeiro as equipas no separador **1️⃣ Equipas & Plantéis**.")
     else:
         col_jogos, col_tab = st.columns([1.2, 1])
 
@@ -246,7 +382,7 @@ with tab2:
 # ==========================================
 with tab3:
     if len(dados["equipas"]) < 3:
-        st.warning("Configura primeiro as equipas no separador **1️⃣ Equipas**.")
+        st.warning("Configura primeiro as equipas no separador **1️⃣ Equipas & Plantéis**.")
     else:
         st.subheader("📝 Registar Evento de Jogo")
 
@@ -259,8 +395,21 @@ with tab3:
         with st.form("form_eventos", clear_on_submit=True):
             c1, c2, c3, c4 = st.columns(4)
             jogo_sel = c1.selectbox("Jogo", lista_jogos)
-            equipa_sel = c2.selectbox("Equipa", dados["equipas"])
-            jogador = c3.text_input("Nome do Jogador")
+
+            nomes_eq = [e["nome"] for e in dados["equipas"]]
+            equipa_sel = c2.selectbox("Equipa", nomes_eq)
+
+            jogadores_eq = []
+            for e in dados["equipas"]:
+                if e["nome"] == equipa_sel:
+                    jogadores_eq = e["jogadores"]
+                    break
+
+            if jogadores_eq:
+                jogador_sel = c3.selectbox("Jogador", jogadores_eq)
+            else:
+                jogador_sel = c3.text_input("Nome do Jogador (sem plantel definido)")
+
             tipo_evento = c4.selectbox("Tipo de Registo", [
                 "⚽ Golo",
                 "👟 Assistência",
@@ -269,17 +418,17 @@ with tab3:
             ])
 
             if st.form_submit_button("Adicionar Registo"):
-                if jogador.strip():
+                if jogador_sel.strip():
                     dados["eventos"].append({
                         "Jogo": jogo_sel,
                         "Equipa": equipa_sel,
-                        "Jogador": jogador.strip().title(),
+                        "Jogador": jogador_sel.strip().title(),
                         "Tipo": tipo_evento
                     })
                     guardar_dados(dados)
                     st.rerun()
                 else:
-                    st.error("Escreve o nome do jogador.")
+                    st.error("Escreve ou seleciona o nome do jogador.")
 
         st.divider()
 
@@ -320,7 +469,7 @@ with tab3:
 # ==========================================
 with tab4:
     if len(dados["equipas"]) < 3:
-        st.warning("Configura primeiro as equipas no separador **1️⃣ Equipas**.")
+        st.warning("Configura primeiro as equipas no separador **1️⃣ Equipas & Plantéis**.")
     else:
         total_liga = len(dados["jogos_liga"])
         jogos_concluidos = sum(1 for j in dados["jogos_liga"] if j["jogado"])
@@ -414,7 +563,6 @@ with tab4:
 with tab5:
     st.subheader("🏆 Prémios Oficiais FutPorto")
 
-    # Referências automáticas a partir dos dados registados
     sug_chuteira = "Sem golos registados"
     sug_luva = "Sem jogos concluídos"
 
@@ -501,3 +649,42 @@ with tab6:
                 guardar_dados(dados)
                 st.success("Regulamento atualizado com sucesso!")
                 st.rerun()
+
+# ==========================================
+# TAB 7: GALERIA DE FOTOS
+# ==========================================
+with tab7:
+    st.subheader("📸 Galeria de Fotos do Torneio")
+    st.write("Carrega fotografias para guardar as memórias do FutPorto.")
+
+    uploaded_files = st.file_uploader("Escolher imagens (JPG, PNG)", type=["jpg", "jpeg", "png"], accept_multiple_files=True)
+
+    if uploaded_files:
+        if st.button("Adicionar Fotos à Galeria"):
+            for uploaded_file in uploaded_files:
+                b64 = ficheiro_para_base64(uploaded_file)
+                if b64 not in dados["fotos"]:
+                    dados["fotos"].append(b64)
+            guardar_dados(dados)
+            st.success("Fotos guardadas com sucesso!")
+            st.rerun()
+
+    st.divider()
+
+    if dados["fotos"]:
+        st.write(f"Total de fotos: **{len(dados['fotos'])}**")
+
+        num_cols = 3
+        cols = st.columns(num_cols)
+        fotos_atuais = dados["fotos"].copy()
+
+        for idx, foto_b64 in enumerate(fotos_atuais):
+            col = cols[idx % num_cols]
+            with col:
+                st.image(base64_para_bytes(foto_b64), use_container_width=True)
+                if st.button("🗑️ Apagar Foto", key=f"del_foto_{idx}"):
+                    dados["fotos"].pop(idx)
+                    guardar_dados(dados)
+                    st.rerun()
+    else:
+        st.info("Ainda não existem fotos guardadas.")
